@@ -406,6 +406,7 @@ function nowMin(){ const n=new Date(); return n.getHours()*60+n.getMinutes(); }
 function dtNum(c){ if(!c.nextContact) return 9e15; return new Date(c.nextContact+"T00:00:00").getTime() + (tOf(c)||0)*60000; }
 function suggestTime(){ const n=new Date(); let h=n.getHours(), m=n.getMinutes()<30?30:0; if(m===0)h+=1; if(h<9||h>18) return "10:00"; return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0"); }
 function save(){
+  if(state && Array.isArray(state.clients)){ state.rev = (Number(state.rev)||0)+1; }
   try{ localStorage.setItem("salescrm_ws_"+WSKEY, JSON.stringify(state)); }catch(e){}
   try{ const a = authGet(); if(a.users && a.users[WSKEY]){ a.users[WSKEY].lastSeen = Date.now(); authSet(a); } }catch(e){}
   try{ fbPush("salescrm/ws/"+encodeURIComponent(WSKEY), state); }catch(e){}
@@ -473,7 +474,7 @@ function score(c){
   s += Math.min(4, d.overdue*2);
   s += stage(c.stage).weight;
   if(d.txt==="не назначено") s += 2;
-  const cc = c.comments||[]; const last = cc.length ? (Date.now()-cc[cc.length-1].ts)/DAY : 30;
+  const last = c.comments.length ? (Date.now()-c.comments[c.comments.length-1].ts)/DAY : 30;
   s += Math.min(2, Math.floor(last/7));
   return s;
 }
@@ -482,7 +483,7 @@ function reasons(c){
   if(d.overdue>0) r.push("просрочен контакт на "+d.overdue+" дн.");
   if(d.txt==="не назначено") r.push("не назначена следующая связь");
   if(c.amount>=30000) r.push("крупная сделка");
-  if((c.comments||[]).length===0) r.push("ещё не было касаний");
+  if(c.comments.length===0) r.push("ещё не было касаний");
   const s=stage(c.stage);
   if(s.id==="contract") r.push("этап договора — близко к закрытию");
   if(s.id==="offer") r.push("КП на руках — время дожимать");
@@ -492,7 +493,7 @@ function suggestDate(c){
   const s = stage(c.stage);
   let n = s.days;
   if(c.comments.length){
-    const last=(Date.now()-(c.comments||[])[(c.comments||[]).length-1].ts)/DAY;
+    const last=(Date.now()-c.comments[c.comments.length-1].ts)/DAY;
     if(last<2 && s.id!=="new") n = Math.min(n,2);
   }
   const x=new Date(); x.setHours(0,0,0,0); x.setDate(x.getDate()+n);
@@ -523,7 +524,7 @@ function callScript(c){
   const s = stage(c.stage);
   const steps = [
     "1. Приветствие и представление (30 сек): кто вы и зачем звоните.",
-    "2. Контекст: напомните, откуда контакт и о чём говорили" + ((c.comments||[]).length? " в последний раз («"+(c.comments||[])[(c.comments||[]).length-1].text.slice(0,60)+"…»)" : "") + ".",
+    "2. Контекст: напомните, откуда контакт и о чём говорили" + (c.comments.length? " в последний раз («"+c.comments[c.comments.length-1].text.slice(0,60)+"…»)" : "") + ".",
     "3. Вопрос-крючок: «Актуально ли сейчас " + (c.amount? "решение на бюджет около "+c.amount.toLocaleString("ru-RU")+" ₽" : "задачи по сайту и заявкам") + "?»"
   ];
   steps.push("4. Этап «" + s.name + "»: цель звонка — " + s.k + ".");
@@ -540,7 +541,7 @@ function aiTips(){
   if(none.length) tips.push({cls:"warn", txt:"У "+none.length+" клиент(ов) не назначена следующая связь — после каждого касания сразу ставьте дату."});
   const talks = state.clients.filter(c=>["offer","contract"].includes(c.stage));
   if(talks.length) tips.push({cls:"", txt:"КП и договоры на столе у "+talks.length+" клиент(ов) — по статистике они закрываются быстрее остальных, дожимайте сегодня."});
-  const empty = state.clients.filter(c=>(c.comments||[]).length===0);
+  const empty = state.clients.filter(c=>c.comments.length===0);
   if(empty.length) tips.push({cls:"warn", txt:"По "+empty.length+" клиенту(ам) ещё нет ни одного касания — запишите первый контакт, чтобы история не терялась."});
   if(state.clients.length){
     const top = [...state.clients].sort((a,b)=>score(b)-score(a))[0];
@@ -868,7 +869,7 @@ function openModal(id){
   editId = id || null;
   const c = editId ? state.clients.find(x=>x.id===editId) : null;
   const stOpts = STAGES.map(s=>'<option value="'+s.id+'"'+(c&&c.stage===s.id?" selected":"")+'>'+s.name+'</option>').join("");
-  const logHtml = c && (c.comments||[]).length ? (c.comments||[]).slice().reverse().map(m=>{
+  const logHtml = c && c.comments.length ? c.comments.slice().reverse().map(m=>{
     const dt = new Date(m.ts); const dstr = dt.toLocaleDateString("ru-RU")+" "+String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0");
     return '<div class="log-item"><div class="meta"><span class="t">'+esc(m.type)+'</span>'+dstr+'</div>'+esc(m.text)+'</div>';
   }).join("") : '<div class="empty" style="padding:12px">Касаний пока нет.</div>';
@@ -1454,34 +1455,30 @@ function fbPush(path, obj){
     try{ fbDb.ref(path).set(JSON.parse(JSON.stringify(obj === null ? null : obj))); }catch(e){}
   }, 350);
 }
-function canon(v){ if(Array.isArray(v)) return v.map(canon); if(v && typeof v==="object"){ const o={}; Object.keys(v).sort().forEach(k=>{o[k]=canon(v[k]);}); return o; } return v; }
-function canonStr(v){ try{ return JSON.stringify(canon(v)); }catch(e){ return JSON.stringify(v); } }
-let applying = false;
 function fbApply(cloud){
-  if(applying) return;
-  applying = true;
-  try{
-
   if(!cloud || typeof cloud !== "object") cloud = {};
   const ws = cloud.ws || {};
   for(const code in ws){
     if(!Object.prototype.hasOwnProperty.call(ws, code)) continue;
-    let localObj = null;
-    try{ localObj = JSON.parse(localStorage.getItem("salescrm_ws_"+code)||"null"); }catch(e){}
-    if(canonStr(localObj) === canonStr(ws[code])) continue;
-    try{ localStorage.setItem("salescrm_ws_"+code, JSON.stringify(ws[code])); }catch(e){}
-    if(code === WSKEY && Array.isArray(ws[code].clients)){
-      state = ws[code];
-            fixState();
-
+    const cw = ws[code];
+    if(code === WSKEY && state && cw && typeof cw.rev === "number" && typeof state.rev === "number" && cw.rev < state.rev) continue;
+    let nw = {};
+    try{ nw = JSON.parse(JSON.stringify(cw)) || {}; }catch(e){ nw = {}; }
+    if(!Array.isArray(nw.clients)){ nw.clients = []; }
+    const rs = JSON.stringify(nw);
+    if(localStorage.getItem("salescrm_ws_"+code) === rs) continue;
+    try{ localStorage.setItem("salescrm_ws_"+code, rs); }catch(e){}
+    if(code === WSKEY){
+      state = nw;
+      try{ state.clients = state.clients.map(normClient).filter(Boolean); }catch(e){}
       try{ renderAll();  }catch(e){}
     }
   }
-  if(WSKEY && state && Array.isArray(state.clients) && !ws[WSKEY]){
+  if(WSKEY && window.__freshSeed && state && Array.isArray(state.clients) && !ws[WSKEY]){
     fbPush("salescrm/ws/"+encodeURIComponent(WSKEY), state);
   }
   if(cloud.auth){
-    if(canonStr(cloud.auth) !== canonStr(authGet())){
+    if(JSON.stringify(cloud.auth) !== JSON.stringify(authGet())){
       try{ localStorage.setItem(AUTH_KEY, JSON.stringify(cloud.auth)); }catch(e){}
       try{
         const os = document.getElementById("ownerScreen");
@@ -1493,7 +1490,7 @@ function fbApply(cloud){
     if(la.users && Object.keys(la.users).length) fbPush("salescrm/auth", la);
   }
   if(cloud.reports){
-    if(canonStr(cloud.reports) !== canonStr(repAll())) repAllSet(cloud.reports);
+    if(JSON.stringify(cloud.reports) !== JSON.stringify(repAll())) repAllSet(cloud.reports);
   } else {
     if(repAll().length) fbPush("salescrm/reports", repAll());
   }
@@ -1514,7 +1511,6 @@ function fbApply(cloud){
     fbPush("salescrm/owner", ownerGet());
   }
   window.__freshSeed = null;
-  } finally { applying = false; }
 }
 function fbInit(){
   if(typeof firebase === "undefined" || !firebase || !firebase.initializeApp) return;
