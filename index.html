@@ -410,7 +410,27 @@ function save(){
   try{ const a = authGet(); if(a.users && a.users[WSKEY]){ a.users[WSKEY].lastSeen = Date.now(); authSet(a); } }catch(e){}
   try{ fbPush("salescrm/ws/"+encodeURIComponent(WSKEY), state); }catch(e){}
 }
-function load(){
+  function normClient(c){
+  if(!c || typeof c!=="object") return null;
+  const s=(v)=>(v==null?"":String(v));
+  c.name=s(c.name); c.company=s(c.company); c.phone=s(c.phone);
+  c.email=s(c.email); c.source=s(c.source); c.notes=s(c.notes); c.nextTime=s(c.nextTime);
+  if(!c.nextContact) c.nextContact=tISO();
+  if(["new","talk","offer","contract","won","lost"].indexOf(c.stage)<0) c.stage="new";
+  c.amount=Number(c.amount)||0;
+  if(!Array.isArray(c.comments)) c.comments=[];
+  c.comments=c.comments.filter(x=>x && typeof x==="object").map(x=>({ts:Number(x.ts)||Date.now(), type:s(x.type)||"Комментарий", text:s(x.text)}));
+  return c;
+}
+function fixState(){
+  if(state && Array.isArray(state.clients)){
+    state.clients = state.clients.map(normClient).filter(Boolean);
+    save();
+  }
+}
+
+function load(){ 
+
   try{ state = JSON.parse(localStorage.getItem("salescrm_ws_"+WSKEY)); }catch(e){ state=null; }
   if(!state || !Array.isArray(state.clients)){
     let old = null;
@@ -418,6 +438,8 @@ function load(){
     if(Array.isArray(old) && old.length){ state = {clients:old}; save(); try{ localStorage.removeItem("salescrm_v1"); }catch(e){} }
   }
   if(!state || !Array.isArray(state.clients)){ seed(); try{ window.__freshSeed = WSKEY; }catch(e){} }
+    fixState();
+
 }
 function seed(){
   const t=tISO();
@@ -1442,6 +1464,8 @@ function fbApply(cloud){
     try{ localStorage.setItem("salescrm_ws_"+code, rs); }catch(e){}
     if(code === WSKEY && Array.isArray(ws[code].clients)){
       state = ws[code];
+            fixState();
+
       try{ renderAll(); showReminders(); }catch(e){}
     }
   }
