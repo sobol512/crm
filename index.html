@@ -293,7 +293,7 @@
       <button class="btn big" id="owCheck">Проверить менеджера</button>
       <button class="btn ghost sm" id="owLoadRep">Загрузить отчёт менеджера</button>
       <input type="file" id="owRepFile" accept=".json" style="display:none">
-      <p class="ow-hint">Кабинеты, созданные в этом браузере, видны сразу. Удалённые менеджеры присылают отчёт из своей CRM (Настройки → «Сформировать отчёт для владельца») — загрузите файл, и их работа появится здесь.</p>
+      <p class="ow-hint">Кабинеты из общей облачной базы видны сразу: то, что внесли вы и менеджеры, обновляется автоматически у всех.</p>
     </div>
     <div class="panel" id="owSearch" style="display:none; margin-top:18px">
       <h3>Проверить менеджера</h3>
@@ -373,6 +373,8 @@
 <div class="toasts" id="toasts"></div>
 <input type="file" id="importFile" accept=".json" style="display:none">
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 "use strict";
 const STAGES = [
@@ -406,6 +408,7 @@ function suggestTime(){ const n=new Date(); let h=n.getHours(), m=n.getMinutes()
 function save(){
   try{ localStorage.setItem("salescrm_ws_"+WSKEY, JSON.stringify(state)); }catch(e){}
   try{ const a = authGet(); if(a.users && a.users[WSKEY]){ a.users[WSKEY].lastSeen = Date.now(); authSet(a); } }catch(e){}
+  try{ fbPush("salescrm/ws/"+encodeURIComponent(WSKEY), state); }catch(e){}
 }
 function load(){
   try{ state = JSON.parse(localStorage.getItem("salescrm_ws_"+WSKEY)); }catch(e){ state=null; }
@@ -414,7 +417,7 @@ function load(){
     try{ old = JSON.parse(localStorage.getItem("salescrm_v1")); }catch(e){ old = null; }
     if(Array.isArray(old) && old.length){ state = {clients:old}; save(); try{ localStorage.removeItem("salescrm_v1"); }catch(e){} }
   }
-  if(!state || !Array.isArray(state.clients)){ seed(); }
+  if(!state || !Array.isArray(state.clients)){ seed(); try{ window.__freshSeed = WSKEY; }catch(e){} }
 }
 function seed(){
   const t=tISO();
@@ -1128,14 +1131,14 @@ renderAll = function(){ _renderAll(); observeFades(); };
 const AUTH_KEY="salescrm_auth", OWN_KEY="salescrm_owner", SESS_KEY="salescrm_sess", REP_KEY="salescrm_reports";
 function hsh(s){ let h=5381; for(let i=0;i<s.length;i++){ h=(((h<<5)+h)^s.charCodeAt(i))>>>0; } return "h"+h.toString(36); }
 function authGet(){ try{ return JSON.parse(localStorage.getItem(AUTH_KEY))||{users:{}}; }catch(e){ return {users:{}}; } }
-function authSet(o){ try{ localStorage.setItem(AUTH_KEY, JSON.stringify(o)); }catch(e){} }
+function authSet(o){ try{ localStorage.setItem(AUTH_KEY, JSON.stringify(o)); }catch(e){} try{ fbPush("salescrm/auth", o); }catch(e){} }
 function ownerGet(){ try{ return JSON.parse(localStorage.getItem(OWN_KEY)); }catch(e){ return null; } }
-function ownerSet(o){ try{ localStorage.setItem(OWN_KEY, JSON.stringify(o)); }catch(e){} }
+function ownerSet(o){ try{ localStorage.setItem(OWN_KEY, JSON.stringify(o)); }catch(e){} try{ fbPush("salescrm/owner", o); }catch(e){} }
 function sessGet(){ try{ const s=JSON.parse(localStorage.getItem(SESS_KEY)); if(s && s.until>Date.now()) return s; }catch(e){} return null; }
 function sessSet(role, code){ try{ localStorage.setItem(SESS_KEY, JSON.stringify({role:role, code:code, until:Date.now()+7*DAY})); }catch(e){} }
 function sessClear(){ try{ localStorage.removeItem(SESS_KEY); }catch(e){} }
 function repAll(){ try{ return JSON.parse(localStorage.getItem(REP_KEY))||[]; }catch(e){ return []; } }
-function repAllSet(a){ try{ localStorage.setItem(REP_KEY, JSON.stringify(a)); }catch(e){} }
+function repAllSet(a){ try{ localStorage.setItem(REP_KEY, JSON.stringify(a)); }catch(e){} try{ fbPush("salescrm/reports", a); }catch(e){} }
 function myName(){ const a=authGet(); return (a.users && a.users[WSKEY] && a.users[WSKEY].name) || WSKEY; }
 function pad2(n){ return String(n).padStart(2,"0"); }
 function fmtTs(ts){ const d=new Date(ts); return pad2(d.getDate())+"."+pad2(d.getMonth()+1)+"."+d.getFullYear()+", "+pad2(d.getHours())+":"+pad2(d.getMinutes()); }
@@ -1158,7 +1161,7 @@ function openManager(code, silent){
   WSKEY = code;
   const a = authGet();
   const fu = document.getElementById("footUser"), lb = document.getElementById("logoutBtn");
-  if(fu){ fu.style.display=""; fu.innerHTML = "Кабинет: <b>"+esc((a.users && a.users[code] && a.users[code].name) || code)+"</b><br>Данные хранятся только в этом браузере."; }
+  if(fu){ fu.style.display=""; fu.innerHTML = "Кабинет: <b>"+esc((a.users && a.users[code] && a.users[code].name) || code)+"</b><br>Данные синхронизируются: база общая для всех устройств."; }
   if(lb) lb.style.display="";
   showApp();
   load(); renderAll(); showReminders();
@@ -1417,10 +1420,86 @@ function openManagerView(code, name){
   }));
 }
 
+
+/* ---------- облачная синхронизация ---------- */
+const FB_URL = "https://crm-base-631e7-default-rtdb.europe-west1.firebasedatabase.app";
+let fbDb = null, fbReady = false;
+const fbTimers = {};
+function fbPush(path, obj){
+  if(!fbDb || !fbReady || obj === undefined) return;
+  clearTimeout(fbTimers[path]);
+  fbTimers[path] = setTimeout(function(){
+    try{ fbDb.ref(path).set(JSON.parse(JSON.stringify(obj === null ? null : obj))); }catch(e){}
+  }, 350);
+}
+function fbApply(cloud){
+  if(!cloud || typeof cloud !== "object") cloud = {};
+  const ws = cloud.ws || {};
+  for(const code in ws){
+    if(!Object.prototype.hasOwnProperty.call(ws, code)) continue;
+    const rs = JSON.stringify(ws[code]);
+    if(localStorage.getItem("salescrm_ws_"+code) === rs) continue;
+    try{ localStorage.setItem("salescrm_ws_"+code, rs); }catch(e){}
+    if(code === WSKEY && Array.isArray(ws[code].clients)){
+      state = ws[code];
+      try{ renderAll(); showReminders(); }catch(e){}
+    }
+  }
+  if(WSKEY && state && Array.isArray(state.clients) && !ws[WSKEY]){
+    fbPush("salescrm/ws/"+encodeURIComponent(WSKEY), state);
+  }
+  if(cloud.auth){
+    if(JSON.stringify(cloud.auth) !== JSON.stringify(authGet())){
+      try{ localStorage.setItem(AUTH_KEY, JSON.stringify(cloud.auth)); }catch(e){}
+      try{
+        const os = document.getElementById("ownerScreen");
+        if(os && os.style.display !== "none") renderOwnerList();
+      }catch(e){}
+    }
+  } else {
+    const la = authGet();
+    if(la.users && Object.keys(la.users).length) fbPush("salescrm/auth", la);
+  }
+  if(cloud.reports){
+    if(JSON.stringify(cloud.reports) !== JSON.stringify(repAll())) repAllSet(cloud.reports);
+  } else {
+    if(repAll().length) fbPush("salescrm/reports", repAll());
+  }
+  if(cloud.owner){
+    if(!ownerGet()){
+      try{ localStorage.setItem(OWN_KEY, JSON.stringify(cloud.owner)); }catch(e){}
+      try{
+        const lg = document.getElementById("loginScreen");
+        if(lg && lg.style.display !== "none"){
+          const h = document.getElementById("ownHint");
+          if(h) h.textContent = "Введите пароль владельца, чтобы открыть панель наблюдения.";
+          const rg = document.getElementById("ownReg");
+          if(rg) rg.style.display = "none";
+        }
+      }catch(e){}
+    }
+  } else if(ownerGet()){
+    fbPush("salescrm/owner", ownerGet());
+  }
+  window.__freshSeed = null;
+}
+function fbInit(){
+  if(typeof firebase === "undefined" || !firebase || !firebase.initializeApp) return;
+  try{ firebase.initializeApp({databaseURL: FB_URL}); }catch(e){ return; }
+  try{ fbDb = firebase.database(); }catch(e){ return; }
+  fbDb.ref("salescrm").on("value", function(snap){
+    fbReady = true;
+    fbApply(snap.val());
+  }, function(err){
+    console.warn("CRM: нет доступа к облачной базе", err && err.code);
+  });
+}
+
 /* ---------- старт ---------- */
 loadTheme();
 applyVibe();
 gateInit();
+fbInit();
 </script>
 </body>
 </html>
