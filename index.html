@@ -1466,7 +1466,7 @@ function fbApply(cloud){
       state = ws[code];
             fixState();
 
-      try{ renderAll(); showReminders(); }catch(e){}
+      try{ renderAll();  }catch(e){}
     }
   }
   if(WSKEY && state && Array.isArray(state.clients) && !ws[WSKEY]){
