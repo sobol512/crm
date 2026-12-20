@@ -1598,6 +1598,22 @@ function daySync(){
     s.snap[c.id] = st;
   });
   s.inited = true;
+  /* чистка удалённых клиентов: счётчики и заработок сбрасываются ровно на столько, сколько удалено */
+  const alive = {};
+  state.clients.forEach(c=>{ alive[c.id] = true; });
+  ["leads","offers"].forEach(k=>{
+    Object.keys(s[k]).forEach(id=>{
+      if(alive[id]) return;
+      const iso2 = dayISO(s[k][id]);
+      const dd = s.days[iso2];
+      if(dd && (dd[k]||0) > 0){
+        dd[k] = dd[k] - 1;
+        if(k === "leads") dd.earned = Math.max(0, (dd.leads||0) * LEAD_PAY);
+      }
+      delete s[k][id];
+    });
+  });
+  Object.keys(s.snap).forEach(id=>{ if(!alive[id]) delete s.snap[id]; });
   const leadsToday = Object.keys(s.leads).filter(id=>dayISO(s.leads[id])===iso).length;
   const offersToday = Object.keys(s.offers).filter(id=>dayISO(s.offers[id])===iso).length;
   d.cold = cold; d.warm = warm;
