@@ -628,7 +628,7 @@ function sourcesPanelHTML(){
   if(!ss.length) return "";
   const maxN = Math.max.apply(null, [1].concat(ss.map(x=>x.count)));
   return '<div class="panel" style="margin-top:14px"><h3>Источники клиентов</h3>'+ ss.map(x=>
-    '<div class="srcrow" data-src="'+esc(x.name)+'"><div style="display:flex; justify-content:space-between; gap:10px; align-items:baseline"><span><b>'+esc(x.name)+'</b> — '+x.count+' кл.</span><span style="color:var(--muted); white-space:nowrap">'+(x.sum? x.sum.toLocaleString("ru-RU")+" ₽":"")+'</span></div><div class="srcbar"><i style="width:'+Math.round(x.count/maxN*100)+'%"></i></div></div>').join("") +'</div>';
+    '<div class="srcrow" data-src="'+esc(x.name)+'"><div style="display:flex; justify-content:space-between; gap:10px; align-items:baseline"><span><b>'+esc(x.name)+'</b> — '+x.count+' кл.</span></div><div class="srcbar"><i style="width:'+Math.round(x.count/maxN*100)+'%"></i></div></div>').join("") +'</div>';
 }
 
 /* ---------- чек-лист первого касания ---------- */
@@ -650,8 +650,6 @@ function weekSummary(){
   const won = c.filter(x=>x.stage==="won" && ((x.comments||[]).some(m=>now-m.ts<=W) || (x.createdAt && now-x.createdAt<=W)));
   const today = new Date(tISO()+"T00:00:00").getTime();
   const plan = c.filter(x=>{ if(!x.nextContact) return false; const d=new Date(x.nextContact+"T00:00:00").getTime(); return d>=today && d-today<W; });
-  const act = c.filter(x=>dueInfo(x).active);
-  const money = act.reduce((s2,x)=>s2+(Number(x.amount)||0),0);
   document.getElementById("modalBox").innerHTML =
     '<h2>Итоги недели</h2>'+
     '<p style="color:var(--muted); font-size:14.5px">Ваши последние 7 дней по базе клиентов.</p>'+
@@ -661,7 +659,6 @@ function weekSummary(){
       '<div class="wcell"><div class="l">Звонков</div><div class="v">'+calls+'</div></div>'+
       '<div class="wcell"><div class="l">Сделок закрыто</div><div class="v">'+won.length+'</div></div>'+
       '<div class="wcell"><div class="l">Контактов на неделю вперёд</div><div class="v">'+plan.length+'</div></div>'+
-      '<div class="wcell"><div class="l">В работе, ₽</div><div class="v">'+money.toLocaleString("ru-RU")+'</div></div>'+
     '</div>'+
     (plan.length? '<div class="panel"><h3>Кого не забыть на этой неделе</h3>'+plan.sort((x,y)=>x.nextContact<y.nextContact?-1:1).slice(0,5).map(x=>'<div class="srcrow" data-open="'+x.id+'"><span><b>'+esc(x.name)+'</b> <span style="color:var(--muted)">'+esc(x.company||"")+'</span></span><span style="float:right; color:var(--muted)">'+esc(x.nextContact)+(x.nextTime?", "+esc(x.nextTime):"")+'</span></div>').join("")+'</div>' : '')+
     '<div class="modal-actions"><button class="btn ghost" id="closeBtn">Закрыть</button></div>';
@@ -745,7 +742,6 @@ function renderDash(){
   const won = c.filter(x=>x.stage==="won");
   const closed = c.filter(x=>x.stage==="won"||x.stage==="lost");
   const conv = closed.length ? Math.round(won.length/closed.length*100) : 0;
-  const inWork = act.reduce((s,x)=>s+(Number(x.amount)||0),0);
   const due = dueList();
   const over = due.filter(x=>dueInfo(x).overdue>0);
   const tips = aiTips();
@@ -756,14 +752,13 @@ function renderDash(){
   document.getElementById("tab-dash").innerHTML =
     '<div class="stats">'+
       statCard("Всего клиентов", c.length)+
-      statCard("В работе, ₽", inWork.toLocaleString("ru-RU"))+
       statCard("Задач сегодня", due.length)+
       statCard("Просрочено", over.length, over.length?"warn":"")+
     '</div>'+
     '<div class="grid2">'+
       '<div class="panel"><h3>Связаться сегодня</h3><div class="tbl-wrap" style="border:none"><table><thead><tr><th>Клиент</th><th>Компания</th><th>Этап</th><th>Следующий контакт</th><th>Телефон</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
       '<div class="panel"><h3>Советы ИИ-помощника</h3>'+tips.map(t=>'<div class="tip '+t.cls+'">'+esc(t.txt)+'</div>').join("")+
-      '<h3 style="margin-top:16px">Воронка в цифрах</h3><div style="font-size:15px; color:var(--muted); line-height:1.8">Конверсия в сделку: <b style="color:var(--ink)">'+conv+'%</b><br>Сделок закрыто: <b style="color:var(--ink)">'+won.length+'</b> из '+c.length+' клиентов<br>Средний чек: <b style="color:var(--ink)">'+(won.length? Math.round(won.reduce((s,x)=>s+Number(x.amount||0),0)/won.length).toLocaleString("ru-RU") : "—")+' ₽</b></div>'+
+      '<h3 style="margin-top:16px">Воронка в цифрах</h3><div style="font-size:15px; color:var(--muted); line-height:1.8">Конверсия в сделку: <b style="color:var(--ink)">'+conv+'%</b><br>Сделок закрыто: <b style="color:var(--ink)">'+won.length+'</b> из '+c.length+' клиентов</div>'+
       '<div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap"><button class="btn sm" id="weekBtn">Итоги недели</button><button class="btn ghost sm" id="notifyBtn">Включить напоминания браузера</button></div></div>'+ sourcesPanelHTML();
   document.querySelectorAll('#tab-dash [data-open]').forEach(r=>r.addEventListener("click", ()=>openModal(r.dataset.open)));
   document.getElementById("notifyBtn").onclick = enableNotifications;
@@ -1421,7 +1416,6 @@ function openManagerView(code, name){
   const act = c.filter(x=>dueInfo(x).active);
   const over = c.filter(x=>dueInfo(x).overdue>0).sort((x,y)=>dueInfo(y).overdue-dueInfo(x).overdue);
   const todayL = c.filter(x=>daysBetween(x.nextContact)===0 && !["won","lost"].includes(x.stage));
-  const sumWork = c.filter(x=>!["won","lost"].includes(x.stage)).reduce((s,x)=>s+(x.amount||0),0);
   const won = c.filter(x=>x.stage==="won");
   document.getElementById("vwTitle").innerHTML = esc((name||code))+' <span style="font-weight:400; font-size:13px; color:var(--muted)">(код: '+esc(code)+')</span>';
   let head = m.kind==="live"
@@ -1435,7 +1429,6 @@ function openManagerView(code, name){
       statCard("В работе", act.length)+
       statCard("Просрочено контактов", over.length, over.length?"bad":"")+
       statCard("Контактов сегодня", todayL.length, todayL?"warn":"")+
-      statCard("Сумма в работе", sumWork.toLocaleString("ru-RU")+" ₽")+
       statCard("Сделок закрыто", won.length)+
     '</div>'+
     '<div class="panel" style="margin-top:14px"><h3>Просроченные контакты</h3>'+
@@ -1682,7 +1675,7 @@ function renderDay(){
   }).join("");
   const hist = Object.keys(s.days).sort().reverse().slice(0,10).map(k=>{
     const dd = s.days[k], p = k.split("-");
-    return '<tr><td>'+p[2]+'.'+p[1]+'</td><td>'+dayTot(dd)+'/20</td><td>'+(dd.leads||0)+'</td><td>'+(dd.earned||0).toLocaleString("ru-RU")+' ₽</td>'+
+    return '<tr><td>'+p[2]+'.'+p[1]+'</td><td>'+dayTot(dd)+'/20</td><td>'+(dd.leads||0)+'</td>'+
       '<td>'+(dd.closed? '<span class="day-ok">закрыт</span>' : '<span class="day-open">открыт</span>')+'</td></tr>';
   }).join("");
   sec.innerHTML =
@@ -1692,14 +1685,11 @@ function renderDay(){
       '<div style="color:var(--muted); font-size:13.5px">создаётся автоматически · закрыть можно только после фиксации в CRM</div>'+
       goalsHTML+'</div>'+
     '<div class="day-rule">Правило: результат каждого касания фиксируется в CRM. Пока лиды не записаны — кнопка «Закрыть день» неактивна.</div>'+
-    '<div class="day-earn"><div><div style="font-weight:700">Заработок за сегодня</div>'+
-      '<div style="color:var(--muted); font-size:14px">'+(d.leads||0)+' квалифицированных лида × '+LEAD_PAY+' ₽<br>плюс проценты со сделок начисляются при оплате клиента</div></div>'+
-      '<div class="v">'+(d.earned||0).toLocaleString("ru-RU")+' ₽</div></div>'+
     '<div class="panel" style="margin-bottom:14px"><div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">'+
       (d.closed? '<span class="day-ok">День закрыт ✓</span>' : '<button class="btn" id="dayCloseBtn">Закрыть день</button>')+
-      '<span style="color:var(--muted); font-size:13.5px">Норматив на месяц: 400 касаний ≈ 40 лидов ≈ 12 000 ₽ за лиды + 10% со сделок + 5% с SEO-абонентки</span></div></div>'+
+      '<span style="color:var(--muted); font-size:13.5px">Норматив на месяц: 400 касаний ≈ 40 лидов</span></div></div>'+
     '<div class="panel"><h3>История дней</h3>'+
-      (hist? '<div class="tbl-wrap"><table><thead><tr><th>День</th><th>Касаний</th><th>Лидов</th><th>Заработок</th><th>Статус</th></tr></thead><tbody>'+hist+'</tbody></table></div>'
+      (hist? '<div class="tbl-wrap"><table><thead><tr><th>День</th><th>Касаний</th><th>Лидов</th><th>Статус</th></tr></thead><tbody>'+hist+'</tbody></table></div>'
         : '<div style="color:var(--muted); font-size:14.5px">Пока пусто — начните работать, и записи появятся здесь.</div>')+'</div>';
   const b = document.getElementById("dayCloseBtn");
   if(b) b.onclick = dayCloseBtn;
@@ -1731,7 +1721,7 @@ window.__dayOwnerInsert = function(code, m){
     html += '<div style="color:var(--muted); font-size:14.5px">Сегодня касаний не зафиксировано.</div>';
   } else {
     const total = dayTot(d), goal = DAY_PLAN.cold+DAY_PLAN.warm+DAY_PLAN.offers;
-    html += '<div class="day-hero" style="margin:8px 0 0"><div class="l">Норма дня</div><div class="t">'+total+'/'+goal+' касаний · квалифицированных лидов: '+(d.leads||0)+' ('+(d.earned||0).toLocaleString("ru-RU")+' ₽) · день '+(d.closed? '<span class="day-ok">закрыт</span>' : '<span class="day-open">открыт</span>')+'</div>'+
+    html += '<div class="day-hero" style="margin:8px 0 0"><div class="l">Норма дня</div><div class="t">'+total+'/'+goal+' касаний · квалифицированных лидов: '+(d.leads||0)+' · день '+(d.closed? '<span class="day-ok">закрыт</span>' : '<span class="day-open">открыт</span>')+'</div>'+
       '<div class="day-track"><i style="width:'+Math.min(100, Math.round(total*100/goal))+'%"></i></div></div>'+
       '<div style="display:flex; gap:18px; flex-wrap:wrap; margin-top:10px; font-size:14.5px">'+
       '<div>Холодные: <b>'+(d.cold||0)+'/'+DAY_PLAN.cold+'</b></div>'+
@@ -1751,14 +1741,12 @@ window.__dayOwnerInsert = function(code, m){
   const rate = dim>0 ? mo.leads/dim : 0;
   const projLeads = Math.round(rate*20);
   const projDeals = Math.round(projLeads*0.15);
-  const rev = projDeals*22500;
-  html += '<div class="panel" style="margin-top:14px"><h3>Месяц: воронка и деньги</h3>'+
+  html += '<div class="panel" style="margin-top:14px"><h3>Месяц: воронка</h3>'+
     '<div class="day-fn"><span>Касания (план 400)</span><b>'+(mo.cold+mo.warm+mo.offers)+'</b></div>'+
     '<div class="day-fn"><span>Квалифицированные лиды (план 40)</span><b>'+mo.leads+'</b></div>'+
     '<div class="day-fn"><span>КП отправлено</span><b>'+mo.offers+'</b></div>'+
     '<div class="day-fn"><span>Сделок закрыто</span><b>'+mo.deals+'</b></div>'+
-    '<div class="day-fn"><span>Начислено менеджеру</span><b>'+(mo.earned + Math.round(mo.dealSum*0.1)).toLocaleString("ru-RU")+' ₽</b></div>'+
-    '<div style="margin-top:10px; color:var(--muted); font-size:14px">Прогноз при текущем темпе: ≈ '+projLeads+' лидов · ≈ '+projDeals+' сделки · выручка ≈ '+rev.toLocaleString("ru-RU")+' ₽/мес · ваш доход ≈ '+Math.round(rev*0.9).toLocaleString("ru-RU")+' ₽/мес</div></div>';
+    '<div style="margin-top:10px; color:var(--muted); font-size:14px">Прогноз при текущем темпе: ≈ '+projLeads+' лидов · ≈ '+projDeals+'</div></div>';
   const stale = ((m.data && m.data.clients) || []).filter(c=>{
     if(c.stage !== "offer") return false;
     const last = (c.comments && c.comments.length) ? Math.max.apply(null, c.comments.map(x=>x.ts||0)) : (c.createdAt||0);
