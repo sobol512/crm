@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CRM — Менеджер по продажам</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141a26'/%3E%3Ctext x='32' y='46' font-family='Arial, sans-serif' font-size='38' font-weight='bold' fill='%23f5b301' text-anchor='middle'%3EL%3C/text%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#f4f6f9; --panel:#ffffff; --ink:#000000; --muted:#333a44; --line:#e2e7ee;
@@ -429,9 +430,10 @@ let filters = {q:"", stage:"", onlyOver:false};
 
 function esc(s){ const d=document.createElement("div"); d.textContent=String(s==null?"":s); return d.innerHTML; }
 function today(){ const t=new Date(); t.setHours(0,0,0,0); return t; }
-function tISO(){ return today().toISOString().slice(0,10); }
+function isoL(d){ const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
+function tISO(){ return isoL(today()); }
 function fmt(iso){ if(!iso) return "—"; const p=iso.split("-"); return p[2]+"."+p[1]+"."+p[0]; }
-function daysBetween(iso, base){ if(!iso) return null; return Math.round((today() - new Date(iso+"T00:00:00")) / DAY); }
+function daysBetween(iso, base){ if(!iso) return null; return Math.round((new Date(iso+"T00:00:00") - today()) / DAY); }
 function stage(id){ return STAGES.find(s=>s.id===id) || STAGES[0]; }
 function fmtDT(c){ if(!c.nextContact) return "\u2014"; return fmt(c.nextContact)+(c.nextTime? " в "+c.nextTime : ""); }
 function tOf(c){ if(!c.nextTime) return null; const p=c.nextTime.split(":"); return Number(p[0])*60+Number(p[1]); }
@@ -477,7 +479,7 @@ function load(){
 }
 function seed(){
   const t=tISO();
-  const d=(n)=>{ const x=new Date(); x.setHours(0,0,0,0); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
+  const d=(n)=>{ const x=new Date(); x.setHours(0,0,0,0); x.setDate(x.getDate()+n); return isoL(x); };
   state = {clients:[
     {id:"c1", name:"Иван Петров", company:'ООО «Стройсервис»', phone:"+7 900 000-00-01", email:"petrov@example.com", source:"Сайт", amount:45000, stage:"talk", nextContact:d(0), notes:"Интересует сайт + SEO. Смотрят конкурентов.", comments:[{ts:Date.now()-2*DAY, type:"Звонок", text:"Созвон состоялся, ждут КП на следующей неделе."}], createdAt:Date.now()-5*DAY},
     {id:"c2", name:"Мария Соколова", company:"Студия красоты «Лотос»", phone:"+7 900 000-00-02", email:"sokolova@example.com", source:"Соцсети", amount:18000, stage:"offer", nextContact:d(-2), notes:"Отправлено КП по сайту-визитке.", comments:[{ts:Date.now()-3*DAY, type:"Письмо", text:"Отправила КП и прайс."}], createdAt:Date.now()-8*DAY},
@@ -530,7 +532,7 @@ function suggestDate(c){
     if(last<2 && s.id!=="new") n = Math.min(n,2);
   }
   const x=new Date(); x.setHours(0,0,0,0); x.setDate(x.getDate()+n);
-  return x.toISOString().slice(0,10);
+  return isoL(x);
 }
 const TEMPLATES = {
   new:    {subj:"Знакомство", text:"Здравствуйте, {name}!\n\nМеня зовут {me}, я из компании {company_me}. Мы помогаем бизнесу получать заявки: делаем сайты и выводим их в топ поисковых систем.\n\nЗаметил(а), что у {company} сейчас {hook}. Подскажите, когда удобно уделить 10 минут короткому звонку?\n\nС уважением,\n{me}"},
@@ -1375,9 +1377,16 @@ function renderOwnerList(){
       '<div style="font-weight:700">'+esc(m.name)+' <span style="color:var(--muted); font-weight:400; font-size:13.5px">('+esc(m.code)+')</span></div>'+
       '<div class="ow-mmeta">'+src+(m.lastSave? ' · сохранял(а): '+fmtTs(m.lastSave) : '')+'</div>'+
       (dayLineFor(m.code)? '<div class="ow-mmeta">'+dayLineFor(m.code)+'</div>' : '')+
-      '<button class="btn sm" data-view="'+esc(m.code)+'" data-name="'+esc(m.name)+'">Открыть</button>'+
+      '<div style="display:flex; gap:8px; flex-wrap:wrap">'+
+        (ownerDayOpen(m.code)? '<button class="btn sm" data-ocday="'+esc(m.code)+'" data-name="'+esc(m.name)+'">Закрыть день</button>' : '')+
+        '<button class="btn sm" data-view="'+esc(m.code)+'" data-name="'+esc(m.name)+'">Открыть</button>'+
+      '</div>'+
     '</div>';
   }).join("");
+  box.querySelectorAll("button[data-ocday]").forEach(b=>b.onclick = ()=>{
+    if(ownerCloseDay(b.dataset.ocday)) toast("День менеджера «"+esc(b.dataset.name)+"» закрыт владельцем.");
+    renderOwnerList();
+  });
   box.querySelectorAll("button[data-view]").forEach(b=>b.onclick = ()=>openManagerView(b.dataset.view, b.dataset.name));
 }
 function ownerSearch(){
@@ -1450,6 +1459,9 @@ function openManagerView(code, name){
       '<div id="vwDet"></div>'+
     '</div>';
   if(window.__dayOwnerInsert) body.insertAdjacentHTML("beforeend", window.__dayOwnerInsert(code, m));
+  body.querySelectorAll("button[data-ocday]").forEach(b=>b.onclick = ()=>{
+    if(ownerCloseDay(code)){ toast("День закрыт владельцем (норма не обязательна)."); openManagerView(code, name); }
+  });
   body.querySelectorAll("tr.row").forEach(r=>r.addEventListener("click", ()=>{
     const x = c[Number(r.dataset.ci)];
     const det = document.getElementById("vwDet");
@@ -1524,6 +1536,23 @@ function fbApply(cloud){
     if(repAll().length) fbPush("salescrm/reports", repAll());
   }
   if(cloud.day){ window.__dayCloud = cloud.day; }
+  if(cloud.day && WSKEY && cloud.day[WSKEY] && cloud.day[WSKEY].days){
+    try{
+      const cl = cloud.day[WSKEY].days;
+      const s = dayStore();
+      let ch = false;
+      Object.keys(cl).forEach(iso=>{
+        if(cl[iso] && cl[iso].closed){
+          const d = s.days[iso] || (s.days[iso] = {cold:0,warm:0,offers:0,leads:0,earned:0,closed:false});
+          if(!d.closed){ d.closed = true; d.closedBy = cl[iso].closedBy || "owner"; d.closedAt = cl[iso].closedAt || Date.now(); ch = true; }
+        }
+      });
+      if(ch){
+        dayStoreSet(s);
+        try{ if(curTab === "day") renderDay(); }catch(e){}
+      }
+    }catch(e){}
+  }
   if(cloud.owner){
     if(!ownerGet()){
       try{ localStorage.setItem(OWN_KEY, JSON.stringify(cloud.owner)); }catch(e){}
@@ -1558,7 +1587,7 @@ function fbInit(){
 /* ---------- Мой день: норма касаний (интеграция) ---------- */
 const DAY_PLAN = {cold:8, warm:7, offers:5};
 const LEAD_PAY = 300;
-function dayISO(ts){ const d=new Date(ts); d.setHours(0,0,0,0); return d.toISOString().slice(0,10); }
+function dayISO(ts){ const d=new Date(ts); d.setHours(0,0,0,0); return isoL(d); }
 function dayKey(){ return "salescrm_day_"+WSKEY; }
 function dayStore(){
   try{ const s=JSON.parse(localStorage.getItem(dayKey())); if(s && s.days && s.leads && s.offers) return s; }catch(e){}
@@ -1571,7 +1600,11 @@ function dayStoreSet(s){
 function daySync(){
   if(!state || !Array.isArray(state.clients)) return;
   const s = dayStore(), iso = tISO();
-  const d = s.days[iso] || (s.days[iso]={cold:0,warm:0,offers:0,leads:0,earned:0,closed:false});
+  const d = s.days[iso] || (s.days[iso] = (function(){
+    const nd = {cold:0,warm:0,offers:0,leads:0,earned:0,closed:false};
+    try{ const cd = window.__dayCloud && window.__dayCloud[WSKEY] && window.__dayCloud[WSKEY].days && window.__dayCloud[WSKEY].days[iso]; if(cd && cd.closed){ nd.closed = true; nd.closedBy = cd.closedBy || "owner"; nd.closedAt = cd.closedAt || Date.now(); } }catch(e){}
+    return nd;
+  })());
   let cold = 0, warm = 0;
   state.clients.forEach(c=>{
     const created = c.createdAt ? dayISO(c.createdAt) : null;
@@ -1645,6 +1678,7 @@ function monthDays(s){
 function dayCloseBtn(){
   const s = dayStore(), iso = tISO(), d = s.days[iso];
   if(!d) return;
+  if(d.closed){ toast("День уже закрыт" + (d.closedBy === "owner" ? " владельцем." : ".")); return; }
   if(d.cold < DAY_PLAN.cold || d.warm < DAY_PLAN.warm || d.offers < DAY_PLAN.offers){
     toast("Норма дня не выполнена. Закрыть день можно после фиксации результатов в CRM."); return;
   }
@@ -1684,9 +1718,9 @@ function renderDay(){
     '<div class="panel"><h3>Задача дня · '+goal+' касаний</h3>'+
       '<div style="color:var(--muted); font-size:13.5px">создаётся автоматически · закрыть можно только после фиксации в CRM</div>'+
       goalsHTML+'</div>'+
-    '<div class="day-rule">Правило: результат каждого касания фиксируется в CRM. Пока лиды не записаны — кнопка «Закрыть день» неактивна.</div>'+
+    '<div class="day-rule">Правило: результат каждого касания фиксируется в CRM. Пока лиды не записаны — кнопка «Закрыть день» неактивна. Владелец может закрыть день за вас, даже если норма не выполнена.</div>'+
     '<div class="panel" style="margin-bottom:14px"><div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">'+
-      (d.closed? '<span class="day-ok">День закрыт ✓</span>' : '<button class="btn" id="dayCloseBtn">Закрыть день</button>')+
+      (d.closed? '<span class="day-ok">День закрыт'+(d.closedBy === "owner"? " владельцем":"")+' ✓</span>' : '<button class="btn" id="dayCloseBtn">Закрыть день</button>')+
       '<span style="color:var(--muted); font-size:13.5px">Норматив на месяц: 400 касаний ≈ 40 лидов</span></div></div>'+
     '<div class="panel"><h3>История дней</h3>'+
       (hist? '<div class="tbl-wrap"><table><thead><tr><th>День</th><th>Касаний</th><th>Лидов</th><th>Статус</th></tr></thead><tbody>'+hist+'</tbody></table></div>'
@@ -1700,6 +1734,28 @@ function dayOwnerData(code){
   try{ const c = JSON.parse(localStorage.getItem("salescrm_day_owner")||"{}"); if(c[code] && c[code].days) return c[code]; }catch(e){}
   return null;
 }
+function ownerDayOpen(code){
+  const s = dayOwnerData(code);
+  if(!s) return false;
+  const d = s.days[tISO()];
+  return !!(d && !d.closed);
+}
+function ownerCloseDay(code){
+  if(!code) return false;
+  const iso = tISO();
+  let s = null, fromLocal = false;
+  try{ const l = JSON.parse(localStorage.getItem("salescrm_day_"+code)); if(l && l.days){ s = l; fromLocal = true; } }catch(e){}
+  if(!s){ try{ if(window.__dayCloud && window.__dayCloud[code] && window.__dayCloud[code].days){ s = JSON.parse(JSON.stringify(window.__dayCloud[code])); } }catch(e){} }
+  if(!s){ try{ const c = JSON.parse(localStorage.getItem("salescrm_day_owner")||"{}"); if(c[code] && c[code].days){ s = JSON.parse(JSON.stringify(c[code])); } }catch(e){} }
+  if(!s) s = {days:{}, leads:{}, offers:{}, snap:{}, inited:true};
+  const d = s.days[iso] || (s.days[iso] = {cold:0,warm:0,offers:0,leads:0,earned:0,closed:false});
+  if(d.closed) return false;
+  d.closed = true; d.closedBy = "owner"; d.closedAt = Date.now();
+  if(fromLocal){ try{ localStorage.setItem("salescrm_day_"+code, JSON.stringify(s)); }catch(e){} }
+  try{ fbPush("salescrm/day/"+encodeURIComponent(code), s); }catch(e){}
+  dayCacheSet(code, s);
+  return true;
+}
 function dayCacheSet(code, day){
   if(!code || !day) return;
   try{ const c = JSON.parse(localStorage.getItem("salescrm_day_owner")||"{}"); c[code] = day; localStorage.setItem("salescrm_day_owner", JSON.stringify(c)); }catch(e){}
@@ -1709,7 +1765,7 @@ function dayLineFor(code){
   if(!s) return "";
   const d = s.days[tISO()];
   if(!d) return "Сегодня: 0/20 · день открыт";
-  return "Сегодня: "+dayTot(d)+"/20 · день "+(d.closed? "закрыт" : "открыт")+" · лидов "+(d.leads||0);
+  return "Сегодня: "+dayTot(d)+"/20 · день "+(d.closed? ("закрыт"+(d.closedBy === "owner"? " владельцем":"")) : "открыт")+" · лидов "+(d.leads||0);
 }
 window.__dayOwnerInsert = function(code, m){
   const s = dayOwnerData(code);
@@ -1721,12 +1777,13 @@ window.__dayOwnerInsert = function(code, m){
     html += '<div style="color:var(--muted); font-size:14.5px">Сегодня касаний не зафиксировано.</div>';
   } else {
     const total = dayTot(d), goal = DAY_PLAN.cold+DAY_PLAN.warm+DAY_PLAN.offers;
-    html += '<div class="day-hero" style="margin:8px 0 0"><div class="l">Норма дня</div><div class="t">'+total+'/'+goal+' касаний · квалифицированных лидов: '+(d.leads||0)+' · день '+(d.closed? '<span class="day-ok">закрыт</span>' : '<span class="day-open">открыт</span>')+'</div>'+
+    html += '<div class="day-hero" style="margin:8px 0 0"><div class="l">Норма дня</div><div class="t">'+total+'/'+goal+' касаний · квалифицированных лидов: '+(d.leads||0)+' · день '+(d.closed? '<span class="day-ok">закрыт'+(d.closedBy === "owner"? " владельцем":"")+'</span>' : '<span class="day-open">открыт</span>')+'</div>'+
       '<div class="day-track"><i style="width:'+Math.min(100, Math.round(total*100/goal))+'%"></i></div></div>'+
       '<div style="display:flex; gap:18px; flex-wrap:wrap; margin-top:10px; font-size:14.5px">'+
       '<div>Холодные: <b>'+(d.cold||0)+'/'+DAY_PLAN.cold+'</b></div>'+
       '<div>Дожимы: <b>'+(d.warm||0)+'/'+DAY_PLAN.warm+'</b></div>'+
-      '<div>КП/ТЗ: <b>'+(d.offers||0)+'/'+DAY_PLAN.offers+'</b></div></div>';
+      '<div>КП/ТЗ: <b>'+(d.offers||0)+'/'+DAY_PLAN.offers+'</b></div></div>'+
+      (!d.closed? '<div style="margin-top:12px"><button class="btn sm" data-ocday="'+esc(code)+'">Закрыть день за менеджера</button></div>' : '');
   }
   html += '</div>';
   const wk = dayWeek(s);
